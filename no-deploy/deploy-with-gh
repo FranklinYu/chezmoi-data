@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+#
+# Bootstrap a Linux cloud agent environment (such as Antigravity, Codex, or
+# Claude Code): install a pinned chezmoi release to ~/.local/bin via gh and
+# deploy ~/.agents, ~/.local/libexec, and ~/.config/git.
+
+set -o errexit -o nounset -o pipefail
+
+readonly CHEZMOI_VERSION='2.74.2'
+readonly CHEZMOI_SHA256_LINUX_AMD64='5f2024119a1860f18f2243b892dd43a79f0fefe2ebef9786ee143f4d5fd69ccb'
+readonly CHEZMOI_SHA256_LINUX_ARM64='bb1521dd02aff3967d61937213110e79ddd6e181e0856cf51e80dba01fda245f'
+
+function usage {
+	echo "Usage: ${0##*/} [source-dir]"
+}
+
+function log-error {
+	echo "[error] $*" >&2
+}
+
+function has-pinned-chezmoi {
+	local chezmoi_bin="$1"
+	local version_output
+	local pattern='\bv([0-9]+\.[0-9]+\.[0-9]+[^,[:space:]]*)'
+
+	[[ -x "$chezmoi_bin" ]] || return 1
+	version_output="$("$chezmoi_bin" --version 2>/dev/null)" || return 1
+	[[ "$version_output" =~ $pattern && "${BASH_REMATCH[1]}" == "$CHEZMOI_VERSION" ]]
+}
+
+function install-chezmoi-archive {
+	local archive_name="$1"
+	local sha256="$2"
+	local chezmoi_bin="$3"
+	local tmpdir quoted_tmpdir
+
+	tmpdir="$(mktemp --directory)"
+	printf -v quoted_tmpdir '%q' "$tmpdir"
+	trap "rm --recursive --force -- $quoted_tmpdir" EXIT
+
+	gh release download "v$CHEZMOI_VERSION" \
+		--repo=twpayne/chezmoi \
+		--pattern="$archive_name" \
+		--dir="$tmpdir"
+
+	(
+		cd -- "$tmpdir" &&
+			sha256sum --check <<<"$sha256  $archive_name"
+	)
+
+	tar --extract --gzip --file="$tmpdir/$archive_name" --directory="$tmpdir" chezmoi
+	install --directory "${chezmoi_bin%/*}"
+	install --mode=0755 "$tmpdir/chezmoi" "$chezmoi_bin"
+}
+
+function install-chezmoi {
+	local chezmoi_bin="$1"
+	local kernel_name machine os arch sha256 archive_name
+
+	if ! command -v gh >/dev/null
+	then
+		log-error 'missing command: gh'
+		exit 1
+	fi
+
+	kernel_name="$(uname --kernel-name)"
+	case "$kernel_name" in
+		Linux) os=linux ;;
+		*)
+			log-error "unsupported operating system: $kernel_name"
+			exit 1
+			;;
+	esac
+
+	machine="$(uname --machine)"
+	case "$machine" in
+		x86_64 | amd64)
+			arch=amd64
+			sha256="$CHEZMOI_SHA256_LINUX_AMD64"
+			;;
+		aarch64 | arm64)
+			arch=arm64
+			sha256="$CHEZMOI_SHA256_LINUX_ARM64"
+			;;
+		*)
+			log-error "unsupported architecture: $machine"
+			exit 1
+			;;
+	esac
+
+	archive_name="chezmoi_${CHEZMOI_VERSION}_${os}_${arch}.tar.gz"
+	install-chezmoi-archive "$archive_name" "$sha256" "$chezmoi_bin"
+}
+
+function main {
+	if [[ "$#" -gt 1 ]]
+	then
+		usage >&2
+		exit 1
+	fi
+
+	local source_dir
+	if [[ "$#" -eq 1 ]]
+	then
+		case "$1" in
+			-h | --help)
+				usage
+				exit 0
+				;;
+			-*)
+				log-error "unknown option: $1"
+				usage >&2
+				exit 1
+				;;
+		esac
+		source_dir="$1"
+	else source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+	fi
+
+	if [[ ! -d "$source_dir" ]]
+	then
+		log-error "source directory not found: $source_dir"
+		exit 1
+	fi
+
+	local chezmoi_bin="$HOME/.local/bin/chezmoi"
+	if ! has-pinned-chezmoi "$chezmoi_bin"
+	then install-chezmoi "$chezmoi_bin"
+	fi
+
+	mkdir --parents "$HOME/.local" "$HOME/.config"
+	"$chezmoi_bin" --source="$source_dir" apply --no-tty --error-on-conflict \
+		"$HOME/.agents" "$HOME/.local/libexec" "$HOME/.config/git"
+}
+
+main "$@"
