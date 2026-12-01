@@ -14,6 +14,7 @@
         name = "my-tools";
 
         paths = with pkgs; [
+          ansible
           bat
           chezmoi
           difftastic
@@ -28,11 +29,10 @@
           nodejs
           pnpm
           ruff
+          sshpass
           tmux
           uv
           wget
-          zed-editor
-          zinit
         ];
       };
     };
