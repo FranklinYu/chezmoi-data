@@ -1,0 +1,43 @@
+{{- /* chezmoi:modify-template */ -}}
+{{- $raw := .chezmoi.stdin -}}
+{{- $current := dict -}}
+{{- $updated := dict -}}
+{{- if trim $raw -}}
+{{-   $current = fromJson $raw | default (dict) -}}
+{{-   $updated = fromJson $raw | default (dict) -}}
+{{- end -}}
+{{- $home := .chezmoi.homeDir -}}
+{{- $allow := list
+      (printf "command(%s/.local/state/nix/my-tools/bin/chezmoi cat)" $home)
+      (printf "command(%s/.local/state/nix/my-tools/bin/chezmoi diff)" $home)
+      (printf "command(%s/.local/state/nix/my-tools/bin/chezmoi doctor)" $home)
+      (printf "command(%s/.local/state/nix/my-tools/bin/chezmoi ignored)" $home)
+      (printf "command(%s/.local/state/nix/my-tools/bin/chezmoi managed)" $home)
+      (printf "command(%s/.local/state/nix/my-tools/bin/chezmoi source-path)" $home)
+      (printf "command(%s/.local/state/nix/my-tools/bin/chezmoi status)" $home)
+      (printf "command(%s/.local/state/nix/my-tools/bin/chezmoi target-path)" $home)
+      (printf "command(%s/.local/state/nix/my-tools/bin/chezmoi unmanaged)" $home)
+      (printf "command(%s/.local/state/nix/my-tools/bin/chezmoi verify)" $home)
+      (printf "read_file(%s/.agents)" $home)
+      (printf "read_file(%s/.config)" $home)
+      (printf "read_file(%s)" .chezmoi.sourceDir)
+      (printf "read_file(%s/.local/state/nix/my-tools/bin)" $home)
+      "read_file(/nix/store)"
+      "read_url(github.com)"
+-}}
+{{- $deny := list
+      (printf "read_file(%s/.aws)" $home)
+      (printf "read_file(%s/.gnupg)" $home)
+      (printf "read_file(%s/.local/share/gnupg)" $home)
+      (printf "read_file(%s/.ssh)" $home)
+-}}
+{{- $updated = $updated
+      | setValueAtPath "userSettings.globalPermissionGrants.allow" $allow
+      | setValueAtPath "userSettings.globalPermissionGrants.deny" $deny
+-}}
+{{- if deepEqual $current $updated -}}
+{{-   $raw -}}
+{{- else -}}
+  {{- /* Antigravity writes config.json without a trailing newline; match that to avoid noisy EOF diffs. */ -}}
+{{-   toPrettyJson $updated | trimSuffix "\n" -}}
+{{- end -}}
