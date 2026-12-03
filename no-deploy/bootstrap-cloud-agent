@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Bootstrap a Linux cloud agent environment (such as Antigravity, Codex, or
-# Claude Code): install a pinned chezmoi release to ~/.local/bin via gh and
+# Claude Code): install a pinned chezmoi release to ~/.local/bin via wget and
 # deploy ~/.agents, ~/.local/libexec, and ~/.config/git.
 
 set -o errexit -o nounset -o pipefail
@@ -38,10 +38,9 @@ function install-chezmoi-archive {
 	printf -v quoted_tmpdir '%q' "$tmpdir"
 	trap "rm --recursive --force -- $quoted_tmpdir" EXIT
 
-	gh release download "v$CHEZMOI_VERSION" \
-		--repo=twpayne/chezmoi \
-		--pattern="$archive_name" \
-		--dir="$tmpdir"
+	wget --no-verbose \
+		--output-document="$tmpdir/$archive_name" \
+		"https://github.com/twpayne/chezmoi/releases/download/v$CHEZMOI_VERSION/$archive_name"
 
 	(
 		cd -- "$tmpdir" &&
@@ -57,9 +56,9 @@ function install-chezmoi {
 	local chezmoi_bin="$1"
 	local kernel_name machine os arch sha256 archive_name
 
-	if ! command -v gh >/dev/null
+	if ! command -v wget >/dev/null
 	then
-		log-error 'missing command: gh'
+		log-error 'missing command: wget'
 		exit 1
 	fi
 
